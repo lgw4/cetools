@@ -2,13 +2,13 @@
   "schema_version": "1.0",
   "extensions": {
     "git": {
-      "version": "1.0.0",
+      "version": "1.0.11",
       "source": "local",
-      "manifest_hash": "sha256:89711dec9716473fba4afc54f7224bcb28ebd3c55fb5aaa30df854ab02b07a75",
+      "manifest_hash": "sha256:0595da122cd95c9947ad2f35adc02e7d26b0871f4af4f672441b7ccc6742b092",
       "enabled": true,
       "priority": 10,
       "registered_commands": {
-        "claude": [
+        "opencode": [
           "speckit.git.feature",
           "speckit.git.validate",
           "speckit.git.remote",
@@ -16,23 +16,33 @@
           "speckit.git.commit"
         ]
       },
-      "registered_skills": [
-        "speckit-git-feature",
-        "speckit-git-validate",
-        "speckit-git-remote",
-        "speckit-git-initialize",
-        "speckit-git-commit"
-      ],
-      "installed_at": "2026-08-12T01:43:36.355745+00:00"
+      "registered_skills": [],
+      "installed_at": "2026-12-25T23:52:35.571967+00:00"
     },
-    "assess": {
-      "version": "1.0.0",
+    "bug": {
+      "version": "1.0.2",
       "source": "local",
-      "manifest_hash": "sha256:6eba1ffbc264c7aa43e31b34303a8312ddad5b979772d2785c808179b402d9f2",
+      "manifest_hash": "sha256:00ec851a8e57713e9d65401e4c7fa5b4fa4a689decacb0b654ba5411c653b647",
       "enabled": true,
       "priority": 10,
       "registered_commands": {
-        "claude": [
+        "opencode": [
+          "speckit.bug.assess",
+          "speckit.bug.fix",
+          "speckit.bug.test"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-25T23:52:48.143404+00:00"
+    },
+    "assess": {
+      "version": "1.0.3",
+      "source": "local",
+      "manifest_hash": "sha256:befbb949a0d930de49512dfc0319adb10be6573360dec1d6144dffb95b968231",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "opencode": [
           "speckit.assess.intake",
           "speckit.assess.research",
           "speckit.assess.define",
@@ -40,34 +50,8 @@
           "speckit.assess.decide"
         ]
       },
-      "registered_skills": [
-        "speckit-assess-intake",
-        "speckit-assess-research",
-        "speckit-assess-define",
-        "speckit-assess-shape",
-        "speckit-assess-decide"
-      ],
-      "installed_at": "2026-09-23T02:01:21.079567+00:00"
-    },
-    "bug": {
-      "version": "1.0.0",
-      "source": "local",
-      "manifest_hash": "sha256:1d0da5458f3c18ff08cf1602d88cecc33fad07068208951fb7128090cfa90c90",
-      "enabled": true,
-      "priority": 10,
-      "registered_commands": {
-        "claude": [
-          "speckit.bug.assess",
-          "speckit.bug.fix",
-          "speckit.bug.test"
-        ]
-      },
-      "registered_skills": [
-        "speckit-bug-assess",
-        "speckit-bug-fix",
-        "speckit-bug-test"
-      ],
-      "installed_at": "2026-09-23T02:02:39.051086+00:00"
+      "registered_skills": [],
+      "installed_at": "2026-12-25T23:53:00.130915+00:00"
     }
   }
 }

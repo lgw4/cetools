@@ -125,13 +125,14 @@ background-skills step, a cross-file rule's local, or the explicit
 
 ```sh
 .venv/bin/python -m pytest tests/unit/test_rules.py -k "declar or canonical"
-rg -n 'len\(.*_KINDS|len\(.*kind|== 11\b|== 13\b' tests
+rg -n 'len\(.*(_KINDS|kind)|(_KINDS|declar|[Kk]ind).*(==|!=) *[0-9]' tests/unit/test_rules.py
 ```
 
-The FR-015 tests pass. The `rg` is empty, and every `len(...)` or numeric
-assertion touching declarations or kind names in `tests/unit/test_rules.py` is
-reviewed not to count kinds; a list compared to `["background-skills"]` is not
-a count (SC-005).
+The FR-015 tests pass. Review every hit of the `rg` (hits are not themselves
+failures): the T005 uniqueness assertion
+`len({k.name for k in rules_module._KINDS}) == len(rules_module._KINDS)` and
+T007's name list `["background-skills"]` are not counts, while a hard-coded
+size (`== 11`, `== 13`, or a literal length) is (SC-005).
 
 ## User Story 3: the loader gets smaller (P2)
 

@@ -108,8 +108,8 @@ never in a list whose job is to enumerate kinds.
 ### User Story 3 - The loader gets smaller (Priority: P2)
 
 A reviewer compares the loader before and after. The replaced lists and the
-eleven separate one-file parse calls are gone, and what replaced them is shorter
-than what it replaced.
+ten general one-file parse calls are gone; background skills keeps its single
+explicit step. What replaced them is shorter than what it replaced.
 
 **Why this priority**: The Simplicity principle is the justification the feature
 rests on. It passes because it removes enumerations that already exist rather
