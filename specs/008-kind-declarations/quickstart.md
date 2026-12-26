@@ -15,7 +15,8 @@ Record the baseline before the first commit:
 
 ```sh
 git rev-parse HEAD > "$SCRATCH/base.txt"
-wc -l < src/cetools/rules.py          # 1103 at 0074436
+git show 0074436:src/cetools/rules.py | wc -l   # 1103, the SC-004 baseline
+wc -l < src/cetools/rules.py                   # must equal the line above
 ```
 
 `$SCRATCH` is the session scratchpad. Nothing below is committed.
@@ -23,8 +24,8 @@ wc -l < src/cetools/rules.py          # 1103 at 0074436
 ## Inner loop and commit gate
 
 ```sh
-uv run pytest -m "not slow"           # after every step
-uv run pytest                         # before every commit
+.venv/bin/python -m pytest -m "not slow"           # after every step
+.venv/bin/python -m pytest                         # before every commit
 ```
 
 ## User Story 1: nothing a user sees moves (P1)
@@ -32,7 +33,7 @@ uv run pytest                         # before every commit
 ### 1a. Corpora untouched
 
 ```sh
-uv run pytest tests/golden tests/contract tests/integration
+.venv/bin/python -m pytest tests/golden tests/contract tests/integration
 git diff --stat main -- tests/golden tests/contract
 ```
 
@@ -69,14 +70,19 @@ every run as `case|file|location|found|expected`:
   and one declaring a different valid kind under a new basename while the
   canonical file is rejected on version.
 
+Permission-denied unreadable and unlistable paths are not part of this content
+harness because chmod is platform-dependent; they stay pinned by the existing
+`needs_enforced_chmod` tests in `tests/unit/test_composition.py` and
+`tests/integration/test_validation_categories.py`.
+
 Read the kind list and canonical files from the packaged data, not from
 `_KINDS` or the old tables, so the harness is identical before and after.
 
 ```sh
 git switch --detach "$(cat "$SCRATCH/base.txt")"
-uv run python "$SCRATCH/kinds_harness.py" > "$SCRATCH/before.txt"
+.venv/bin/python "$SCRATCH/kinds_harness.py" > "$SCRATCH/before.txt"
 git switch 008-kind-declarations       # or the commit under test
-uv run python "$SCRATCH/kinds_harness.py" > "$SCRATCH/after.txt"
+.venv/bin/python "$SCRATCH/kinds_harness.py" > "$SCRATCH/after.txt"
 diff "$SCRATCH/before.txt" "$SCRATCH/after.txt" && echo "no report moved"
 ```
 
@@ -87,6 +93,10 @@ research R4.
 For body-level reports, 007's mutation harness
 (`specs/007-parse-context-carrier/quickstart.md`, 1b) still applies; run it
 once before commit 1 and once after commit 3.
+
+Keep the harness and its baseline outputs in `$SCRATCH` through PR review so a
+reviewer can rerun the comparisons; delete them only after the PR is approved.
+Nothing under `$SCRATCH` is committed.
 
 ### 1d. The named scenarios
 
@@ -114,11 +124,15 @@ background-skills step, a cross-file rule's local, or the explicit
 `RulesData(...)` constructor. None is a list whose job is to enumerate kinds.
 
 ```sh
-uv run pytest tests/unit/test_rules.py -k "declar or canonical"
-rg -n '== 11|len\(.*_KINDS' tests
+.venv/bin/python -m pytest tests/unit/test_rules.py -k "declar or canonical"
+rg -n 'len\(.*(_KINDS|kind)|(_KINDS|declar|[Kk]ind).*(==|!=) *[0-9]' tests/unit/test_rules.py
 ```
 
-The FR-015 tests pass; the `rg` is empty (SC-005).
+The FR-015 tests pass. Review every hit of the `rg` (hits are not themselves
+failures): the T005 uniqueness assertion
+`len({k.name for k in rules_module._KINDS}) == len(rules_module._KINDS)` and
+T007's name list `["background-skills"]` are not counts, while a hard-coded
+size (`== 11`, `== 13`, or a literal length) is (SC-005).
 
 ## User Story 3: the loader gets smaller (P2)
 

@@ -17,6 +17,10 @@ def parse_task_parameters(data, file):
     return parameters, ctx.problems
 
 
+def _kinds_with_benefits_version_2(rules_module):
+    return tuple(replace(k, version=2) if k.name == "benefits" else k for k in rules_module._KINDS)
+
+
 _DATA = Path(__file__).resolve().parents[2] / "src" / "cetools" / "data"
 CHARACTERISTICS = (_DATA / "registries" / "characteristics.toml").read_text(encoding="utf-8")
 SKILLS = (_DATA / "registries" / "skills.toml").read_text(encoding="utf-8")
@@ -313,10 +317,6 @@ def test_load_rules_accepts_str_or_path_override(tmp_path):
     assert report_from_path.valid == report_from_str.valid
 
 
-def _kinds_with_version(rules_module, name, version):
-    return tuple(replace(k, version=version) if k.name == name else k for k in rules_module._KINDS)
-
-
 def test_a_supported_schema_version_is_counted_per_kind(tmp_path, monkeypatch):
     # FR-002a states the claim: "a change to one kind's shape MUST NOT
     # invalidate a user-supplied file of a kind whose shape did not change".
@@ -326,7 +326,7 @@ def test_a_supported_schema_version_is_counted_per_kind(tmp_path, monkeypatch):
     # the claim needs a kind whose packaged file still declares version 1.
     from cetools import rules as rules_module
 
-    monkeypatch.setattr(rules_module, "_KINDS", _kinds_with_version(rules_module, "benefits", 2))
+    monkeypatch.setattr(rules_module, "_KINDS", _kinds_with_benefits_version_2(rules_module))
     (tmp_path / "benefits.toml").write_text(
         BENEFITS.replace("schema-version = 1", "schema-version = 2", 1), encoding="utf-8"
     )
@@ -344,7 +344,7 @@ def test_raising_one_kinds_version_rejects_that_kinds_file_and_no_others(tmp_pat
     # about the career.
     from cetools import rules as rules_module
 
-    monkeypatch.setattr(rules_module, "_KINDS", _kinds_with_version(rules_module, "benefits", 2))
+    monkeypatch.setattr(rules_module, "_KINDS", _kinds_with_benefits_version_2(rules_module))
     report = validate_rules(tmp_path)
     assert not report.valid
     version_problems = [p for p in report.problems if p.expected.startswith("version ")]
@@ -608,50 +608,50 @@ class TestRegistrySubProblemsAllReachTheReport:
 
 
 def test_declared_kind_names_are_unique():
+    """FR-015: a duplicate declaration must not collapse silently."""
     from cetools import rules as rules_module
 
-    names = [k.name for k in rules_module._KINDS]
-    assert len(set(names)) == len(names)
+    assert len({k.name for k in rules_module._KINDS}) == len(rules_module._KINDS)
 
 
-def test_one_file_kinds_and_only_they_declare_a_canonical_file():
+def test_declared_arity_and_canonical_file_agree():
+    """FR-015: arity is one or many, and canonical_file is set iff one."""
     from cetools import rules as rules_module
 
     for k in rules_module._KINDS:
         assert k.arity in ("one", "many")
-        assert (k.arity == "one") == (k.canonical_file is not None)
+        if k.arity == "one":
+            assert k.canonical_file is not None
+        else:
+            assert k.canonical_file is None
 
 
-def test_every_one_file_kind_is_parsed_exactly_once():
-    """Background skills is parsed by its own step after the substitutes, so
-    its declaration names no parser; every other one-file kind is parsed by
-    the general loop. The explicit steps call their parsers directly
-    (FR-001), and the presence check fails a load that never parses a kind,
-    so together with this test no kind is parsed twice or not at all.
-    """
+def test_declared_parser_matches_arity_and_background_skills():
+    """FR-015: only background-skills lacks a parser among one-file kinds,
+    and no many-file declaration states one."""
     from cetools import rules as rules_module
 
     assert [k.name for k in rules_module._KINDS if k.arity == "one" and k.parser is None] == [
         "background-skills"
     ]
-    assert all(k.parser is None for k in rules_module._KINDS if k.arity == "many")
+    for k in rules_module._KINDS:
+        if k.arity == "many":
+            assert k.parser is None
 
 
 def test_each_declared_canonical_file_is_the_packaged_declarer_of_its_kind():
-    """`_singleton_slots` reads each one-file kind's slot from its declaration
-    alone, which is only sound while each declared canonical file is the
-    packaged file that actually declares that kind. Pinned here rather than
-    kept as a second, always-agreeing source inside `_singleton_slots`, where
-    neither could be shown to matter (FR-010a, FR-029).
+    """Every one-file declaration's canonical file is the packaged file that
+    actually declares its kind. Pinned here rather than kept as a second,
+    always-agreeing source inside `_singleton_slots` (FR-012, SC-005).
     """
     from cetools import rules as rules_module
 
     packaged, problems = rules_module._discover_packaged()
     assert not problems
     declarers = rules_module._packaged_kind_map(packaged)
-    for k in rules_module._KINDS:
-        if k.arity == "one":
-            assert declarers.get(k.canonical_file) == k.name
+    for declared in rules_module._KINDS:
+        if declared.arity == "one":
+            assert declarers.get(declared.canonical_file) == declared.name
 
 
 def test_problems_arrive_sorted_by_file_then_location(tmp_path):
@@ -852,6 +852,6 @@ def test_supported_schema_version_is_a_literal_not_derived_from_package_version(
     from cetools import rules as rules_module
 
     installed = version("cetools")
-    for supported in (k.version for k in rules_module._KINDS):
-        assert str(supported) != installed
-        assert isinstance(supported, int)
+    for kind in rules_module._KINDS:
+        assert str(kind.version) != installed
+        assert isinstance(kind.version, int)

@@ -1,8 +1,3 @@
----
-
-description: "Task list for 008-kind-declarations"
----
-
 # Tasks: Kind Declarations
 
 **Input**: Design documents from `/specs/008-kind-declarations/`
@@ -11,12 +6,11 @@ description: "Task list for 008-kind-declarations"
 [data-model.md](data-model.md), [contracts/kind-declarations.md](contracts/kind-declarations.md),
 [quickstart.md](quickstart.md)
 
-**Tests**: REQUIRED. Constitution Principle III is non-negotiable, and FR-015
-requires new declaration-invariant tests written before the declarations exist.
-FR-012 permits exactly these edits to existing tests: the pinning test rewrite,
-the two version-bump patches (with one shared helper), and the literal-version
-loop. No other existing test changes, and the golden, contract, and integration
-corpora are never edited.
+**Tests**: REQUIRED. Constitution Principle III is non-negotiable. Commit 1's
+three FR-015 invariant tests and rewritten pinning test are written and watched
+fail before `_Kind` or `_KINDS` exists; commit 2's two version-bump tests are
+retargeted at `_KINDS` and watched fail before the readers move to it; commit 3
+is a structural refactor under the green suite and the scratchpad harness.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -26,157 +20,172 @@ corpora are never edited.
 
 ## Path Conventions
 
-Single project: `src/cetools/`, `tests/` at repository root. Line numbers cite
-`src/cetools/rules.py` and `tests/unit/test_rules.py` as they stand at the
-start of this feature (unchanged since `0074436`). They drift as commits land;
-locate by the quoted code, not the number. Scratchpad work (`<scratchpad>`:
-the harnesses and their output) lives outside the repository and is never
-committed.
+Single project: the feature's implementation code is limited to
+`src/cetools/rules.py` and `tests/unit/test_rules.py`. Its specification
+artifacts live under `specs/008-kind-declarations/`, and the branch also carries
+the Spec Kit/OpenCode tooling upgrade outside this feature's implementation
+scope. Scratchpad work (the harnesses and their baselines) lives outside the
+repository under `$SCRATCH` and is never committed (research R9, quickstart).
 
 ## How this decomposes
 
-The feature is a behavior-preserving refactor in the three commits research R8
-fixes. It does not split into independently shippable slices, so the phases
-follow the commit sequence and every task names the story it serves:
+The feature is one behavior-preserving refactor delivered as three commits
+(FR-014, research R8). The phases follow that sequence, with every task tied to
+the story it serves:
 
 | Phase | Commit | Story served |
 |---|---|---|
-| 1: Setup | *(pre-commit)* | US1's evidence apparatus |
-| 2: US2 | 1: `refactor(rules): declare each rules-data kind once` | US2, gated by US1 |
-| 3: US2 | 2: `refactor(rules): read kind facts from the declarations` | US2, gated by US1 |
-| 4: US2, US3 | 3: `refactor(rules): parse one-file kinds in one loop` | US2, US3, gated by US1 |
-| 5: Polish | *(pre-merge)* | all |
+| 1 - Setup | *(pre-commit)* | US1's evidence apparatus and baseline |
+| 2 - Foundational | 1: the declarations exist | US2, gated by US1 |
+| 3 - US1 | *(standing gate)* | US1 |
+| 4 - US2 | 2: readers read the declarations | US2 |
+| 5 - US3 | 3: one loop, smaller loader | US3, closes US2's last acceptance scenario |
+| 6 - Polish | *(pre-merge)* | all |
 
-**Every commit is structural** (FR-014). No commit adds a `CHANGELOG.md` entry.
-Every commit is green under the full suite and has an empty header harness diff
-before it lands. Commits are made through the `git-ops` agent.
+**Every commit is structural** (FR-014). No commit adds a `CHANGELOG.md` entry
+(FR-014), and every commit subject starts `refactor(rules):`.
 
 ---
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-**Purpose**: Build the evidence apparatus [quickstart.md](quickstart.md) 1c
-requires and capture the baseline every later diff is taken against. No
-repository file changes.
+**Purpose**: Build and prove the evidence apparatus that shows no report moved,
+and record the baseline every later comparison is taken against. None of this
+is committed to the repository.
 
-- [X] T001 Record the baseline: `git rev-parse HEAD > <scratchpad>/base.txt`, and confirm `wc -l < src/cetools/rules.py` prints `1103` and `git diff --stat 0074436 HEAD -- src tests` is empty
-- [X] T002 Confirm the starting state is green: `uv run pytest` passes in full, and `git diff --stat main -- tests/golden tests/contract tests/integration` is empty. Record the optional type-check baseline with `uv run mypy src > <scratchpad>/mypy-before.txt` (it already reports errors; T037 checks only that none are added)
-- [X] T003 Write the header harness at `<scratchpad>/kinds_harness.py` per [quickstart.md](quickstart.md) 1c. It reads the kind list and each one-file kind's canonical basename from the packaged headers (`tomllib` over `src/cetools/data/**/*.toml`), never from `cetools.rules` internals, so it is byte-identical before and after. For each case it writes a temporary override directory, calls `cetools.rules.validate_rules(override)`, and prints one `case|file|location|found|expected` line per problem. Cases: (a) for each packaged `.toml`, its header mutated each way: `schema` deleted, `schema` set to `"no-such-kind"`, `schema` set to each other kind's name, `schema-version` deleted, `schema-version` raised by one, `schema-version` set to `"1"`, `schema-version` set to `true`, the whole file replaced by invalid TOML, and the whole file replaced by invalid UTF-8 bytes; (b) for each one-file kind, a second file declaring it under a new basename; (c) for each one-file kind, its canonical file replaced by one declaring an unknown kind; (d) for each one-file kind, its canonical file rejected on version while a new basename declares a different valid one-file kind
-- [X] T004 Prove the header harness deterministic: run `uv run python <scratchpad>/kinds_harness.py` twice at the baseline and confirm the two outputs are byte-identical
-- [X] T005 Capture the header baseline into `<scratchpad>/before.txt` with `uv run python <scratchpad>/kinds_harness.py`
-- [X] T006 [P] Rebuild 007's body mutation harness at `<scratchpad>/mutate.py` per [`specs/007-parse-context-carrier/quickstart.md`](../007-parse-context-carrier/quickstart.md) 1b (its earlier scratchpad copy is gone), and capture `<scratchpad>/before-body.txt` with `uv run --with tomli-w python <scratchpad>/mutate.py`
+- [X] T001 Record the pre-feature baseline from the repository root: confirm the clean tree is on `008-kind-declarations`, save `git rev-parse HEAD` to `<scratchpad>/base.txt`, record the SC-004 baseline with `git show 0074436:src/cetools/rules.py | wc -l` (1103) and confirm the working tree's `wc -l < src/cetools/rules.py` equals it, confirm `.venv/bin/python -m pytest` is green, and confirm `git diff --stat main -- tests/golden tests/contract tests/integration` is empty
+- [X] T002 Write `<scratchpad>/kinds_harness.py` following [quickstart.md](quickstart.md) §1c: drive the header, version, missing, duplicate, and slot-occupied reports from the packaged files, print every problem as `case|file|location|found|expected`, and read the kind list and canonical files from the packaged data, never from `_KINDS` or the old tables. The harness is scratchpad-only and never committed
+- [X] T003 Prove `<scratchpad>/kinds_harness.py` is deterministic by running it twice against the unmodified tree and confirming byte-identical output, then save the pre-feature run as `<scratchpad>/before.txt`
+- [X] T004 Run the body-level mutation harness from `specs/007-parse-context-carrier/quickstart.md` §1b against the pre-feature tree and save its output to `<scratchpad>/body-before.txt`, so commit 3's body-level comparison has a baseline
 
-**Checkpoint**: Both harnesses exist and have baselines; the header harness is
-proven deterministic. No repository file has changed.
+**Checkpoint**: The header and body harnesses exist, are deterministic, and
+have pre-feature baselines. No repository file has changed.
 
 ---
 
-## Phase 2: User Story 2, Commit 1 (Declare each kind once) (Priority: P1)
+## Phase 2: Foundational (Commit 1: declare each kind once, readers untouched)
 
-**Goal**: `_Kind` and `_KINDS` exist and are the single source; the four old
-tables become expressions computed from `_KINDS`. No reader changes, so no
-report can move.
-
-**Independent Test**: The four tests below pass, the full suite passes, and
-`diff <scratchpad>/before.txt` against a fresh harness run is empty.
+**Purpose**: Add the sole declaration table and its record, and make the four
+old module tables computed views over it. No reader changes yet, so behavior
+cannot move. This phase blocks both user-story phases.
 
 ### Tests for Commit 1 (write first, watch fail) ⚠️
 
-> One test at a time: write it, run `uv run pytest -m "not slow"`, watch it
-> fail on `AttributeError: ... '_KINDS'`, then write the next. Add the three
-> new tests beside the pinning test in `tests/unit/test_rules.py`, importing
-> `from cetools import rules as rules_module` inside each, as the neighboring
-> tests do. No test asserts a count of kinds (SC-005).
+> Add one test at a time to `tests/unit/test_rules.py` and watch it fail on
+> `AttributeError` before writing the next, per Constitution III.
 
-- [X] T007 [US2] Add `test_declared_kind_names_are_unique` to `tests/unit/test_rules.py`: `names = [k.name for k in rules_module._KINDS]`, then `assert len(set(names)) == len(names)` (FR-015 invariant 1)
-- [X] T008 [US2] Add `test_one_file_kinds_and_only_they_declare_a_canonical_file` to `tests/unit/test_rules.py`: for every `k` in `rules_module._KINDS`, `assert k.arity in ("one", "many")` and `assert (k.arity == "one") == (k.canonical_file is not None)` (FR-015 invariant 2)
-- [X] T009 [US2] Add `test_every_one_file_kind_is_parsed_exactly_once` to `tests/unit/test_rules.py`: `assert [k.name for k in rules_module._KINDS if k.arity == "one" and k.parser is None] == ["background-skills"]` and `assert all(k.parser is None for k in rules_module._KINDS if k.arity == "many")`. Its docstring says the explicit steps call their parsers directly (FR-001) and the presence check fails a load that never parses a kind, which together make this sufficient (FR-015 invariant 3)
-- [X] T010 [US2] Rewrite `test_canonical_file_names_the_packaged_declarer_of_every_single_instance_kind` (`tests/unit/test_rules.py:605-623`) as `test_each_declared_canonical_file_is_the_packaged_declarer_of_its_kind`: keep the `_discover_packaged()` / `assert not problems` / `_packaged_kind_map(packaged)` setup; loop `for k in rules_module._KINDS: if k.arity == "one": assert declarers.get(k.canonical_file) == k.name`; delete the `sorted(...) == sorted(...)` line, the `== 11` assertion, and the comment above it (FR-012, SC-005). Rewrite the docstring to say `_singleton_slots` reads each one-file kind's slot from its declaration, which is sound only while each declared canonical file is the packaged file declaring that kind
+- [X] T005 Add the unique-names invariant test `test_declared_kind_names_are_unique` to `tests/unit/test_rules.py` beside the pinning test: `len({k.name for k in rules_module._KINDS}) == len(rules_module._KINDS)` (`data-model.md` `_Kind.name`, FR-015). Watch it fail on `AttributeError`
+- [X] T006 Add the arity/canonical-file invariant test `test_declared_arity_and_canonical_file_agree` to `tests/unit/test_rules.py`: every declaration's `arity` is `"one"` or `"many"`, every `"one"` has a `canonical_file`, and no `"many"` has one (`data-model.md` `_Kind.arity`, `_Kind.canonical_file`; FR-015). Watch it fail
+- [X] T007 Add the parser invariant test `test_declared_parser_matches_arity_and_background_skills` to `tests/unit/test_rules.py`: the one-file declarations without a parser are exactly `["background-skills"]` (a name comparison, not a count), and no many-file declaration has a parser (`data-model.md` `_Kind.parser`; FR-015, SC-005). Watch it fail
+- [X] T008 Rewrite the pinning test at `tests/unit/test_rules.py:605-623` as `test_each_declared_canonical_file_is_the_packaged_declarer_of_its_kind`: for every one-file declaration, `_packaged_kind_map(packaged).get(k.canonical_file) == k.name`, with the sorted-list comparison and `assert len(...) == 11` removed (FR-012, SC-005). Update its docstring and watch it fail
 
 ### Implementation for Commit 1
 
-> Run `uv run pytest -m "not slow"` after every task (AGENTS.md).
+- [X] T009 Add `_Kind` as a frozen, slotted dataclass in a new `# --- kind declarations ---` section immediately after `parse_task_parameters` in `src/cetools/rules.py`, with exactly the five fields from [contracts/kind-declarations.md](contracts/kind-declarations.md) §The record: `_Kind.name: str`, `_Kind.version: int`, `_Kind.arity: Literal["one", "many"]`, `_Kind.canonical_file: str | None = None`, and `_Kind.parser: Callable[[Mapping[str, object], ParseContext], object] | None = None` (`data-model.md` §`_Kind`; FR-001, research R1/R3). No `RulesData` field name and no export (FR-002)
+- [X] T010 Add `_KINDS: tuple[_Kind, ...]` of thirteen positional declarations in the same section of `src/cetools/rules.py`, using exactly the values in [data-model.md](data-model.md) §`_KINDS`, grouped in reader order by the module owning each parser (`rules`, `registries`, `careers`, `chargen`, `names`) per FR-003; leave `parser` unset for `background-skills`, `career`, and `surnames` (FR-001). The tuple preserves duplicates so the uniqueness test can catch them (research R2)
+- [X] T011 Replace the hand-written literals of `_SUPPORTED_VERSION`, `_SINGLETON_KINDS`, `_CANONICAL_FILE`, and `_KIND_AT_CANONICAL_FILE` at `src/cetools/rules.py:58-99` with expressions computed from `_KINDS`, placed after it: `_SUPPORTED_VERSION = {k.name: k.version for k in _KINDS}`, `_SINGLETON_KINDS = tuple(k.name for k in _KINDS if k.arity == "one")`, `_CANONICAL_FILE = {k.name: k.canonical_file for k in _KINDS if k.arity == "one"}`, and the reverse derived from `_CANONICAL_FILE`. These are transitional computed views only (FR-011), and no reader is touched yet
+- [X] T012 Gate commit 1: run `.venv/bin/python -m pytest` and confirm green; run `.venv/bin/python "$SCRATCH/kinds_harness.py"` and `diff` its output against `<scratchpad>/before.txt`, requiring an empty diff (FR-012). Commit as structural `refactor(rules): declare each rules-data kind once` with no `CHANGELOG.md` entry (FR-014)
 
-- [X] T011 [US2] In `src/cetools/rules.py`, add a `# --- kind declarations ---` section between the end of `parse_task_parameters` and `# --- discovery ---`, holding `_Kind` exactly as [contracts/kind-declarations.md](contracts/kind-declarations.md) states it (`@dataclass(frozen=True, slots=True)`; `name: str`, `version: int`, `arity: Literal["one", "many"]`, `canonical_file: str | None = None`, `parser: Callable[[Mapping[str, object], ParseContext], object] | None = None`) and `_KINDS: tuple[_Kind, ...]`, one positional line per kind, in the order and with the values of the [data-model.md](data-model.md) table: `task-parameters` 2 `tasks.toml` `parse_task_parameters`; `characteristics` 2 `characteristics.toml` `parse_characteristics`; `skills` 2 `skills.toml` `parse_skills`; `benefits` 1 `benefits.toml` `parse_benefits`; `career` 4 many; `draft-table` 1 `draft.toml` `parse_draft_table`; `aging-table` 1 `aging.toml` `parse_aging_table`; `mishap-table` 1 `mishaps.toml` `parse_mishap_table`; `background-skills` 1 `background-skills.toml` (no parser); `medical-tiers` 1 `medical-tiers.toml` `parse_medical_tiers`; `chargen-parameters` 2 `chargen-parameters.toml` `parse_chargen_parameters`; `given-names` 1 `given-names.toml` `parse_given_names`; `surnames` 1 many. Add `from typing import Literal`. A one-line comment states the order is for readers, grouped by the module owning each parser, and carries no behavior (FR-003). Cross-check every version and basename against the literals at `rules.py:58-99` before deleting them in T012
-- [X] T012 [US2] In `src/cetools/rules.py`, delete the four hand-written tables at `:58-99` and redefine the same four names immediately after `_KINDS` as values computed from it: `_SUPPORTED_VERSION = {k.name: k.version for k in _KINDS}`, `_SINGLETON_KINDS = tuple(k.name for k in _KINDS if k.arity == "one")`, `_CANONICAL_FILE = {k.name: k.canonical_file for k in _KINDS if k.arity == "one"}`, and `_KIND_AT_CANONICAL_FILE` derived from `_CANONICAL_FILE` as today. Touch no reader's code (FR-011 permits these computed names before the last commit). In the same commit, because T010 renames the test it cites, change the name `test_canonical_file_names_the_packaged_declarer` in `_singleton_slots`'s docstring (`src/cetools/rules.py:448-457`) to `test_each_declared_canonical_file_is_the_packaged_declarer_of_its_kind`; its `_CANONICAL_FILE` wording stays until T020, since that name still exists (spec, Assumptions). `rg -n 'test_canonical_file_names_the_packaged_declarer' src tests` is empty. Run T007-T010 green
-- [X] T013 [US1] Gate commit 1: `uv run pytest -m "not slow"`, then `uv run pytest` in full; `uv run black --check src tests` and `uv run isort --check src tests` clean; `uv run python <scratchpad>/kinds_harness.py > <scratchpad>/after-1.txt && diff <scratchpad>/before.txt <scratchpad>/after-1.txt` empty; `git diff --stat main -- tests/golden tests/contract tests/integration` empty. A non-empty diff means stop and reconsider, never edit a test or move the sort
-- [X] T014 [US2] Commit via `git-ops`: `refactor(rules): declare each rules-data kind once`, body stating the change is structural; `src/cetools/rules.py` and `tests/unit/test_rules.py` only; no `CHANGELOG.md` entry
-
-**Checkpoint**: `_KINDS` is the single source; the old names are views of it.
+**Checkpoint**: `_Kind` and `_KINDS` exist and are the only source of the four
+old views. Readers are untouched, so no report can have moved.
 
 ---
 
-## Phase 3: User Story 2, Commit 2 (Read kind facts from the declarations) (Priority: P1)
+## Phase 3: User Story 1 - Nothing a user sees moves (Priority: P1)
 
-**Goal**: every reader reads `_KINDS` at call time, and the four computed names
-are gone, so patching `rules._KINDS` patches every reader (research R2).
+**Goal**: Establish the standing per-commit evidence gate and confirm the named
+preservation scenarios are covered, so "nothing a user sees changes" rests on
+evidence at every commit rather than on assertion.
 
-**Independent Test**: `rg -n '_SUPPORTED_VERSION|_SINGLETON_KINDS|_CANONICAL_FILE|_KIND_AT_CANONICAL_FILE' src tests`
-is empty, the full suite passes, and the header harness diff is empty.
+**Independent Test**: Run the full existing suite, the unedited golden and
+contract corpora, and the header harness comparison against the pre-feature
+baseline; every check passes and the harness diff is empty.
+
+- [X] T013 [US1] Confirm the standing gate is the final task of every commit group (T012 for `src/cetools/rules.py` commit 1, T027 for commit 2, and T036 for commit 3) and that each states the same conditions: `.venv/bin/python -m pytest` green and the `<scratchpad>/kinds_harness.py` diff against `<scratchpad>/before.txt` empty; commit 3's gate also requires the `specs/007-parse-context-carrier/quickstart.md` §1b body harness diff against `<scratchpad>/body-before.txt` empty. A commit group without its gate lacks evidence for FR-012
+- [X] T014 [P] [US1] Confirm US1 scenario 2 stays pinned: the unknown-kind cases in `<scratchpad>/kinds_harness.py` cover an unknown `schema` string and a missing `schema` in `tests/unit/test_rules.py`'s loader path, their `expected` lists the recognized kinds sorted by name rather than in declaration order, and the diff against `<scratchpad>/before.txt` is empty (FR-005, FR-012)
+- [X] T015 [P] [US1] Confirm US1 scenarios 3 and 4 stay pinned: `<scratchpad>/kinds_harness.py` covers every content-mutation rejection path (invalid UTF-8, invalid TOML, missing or unknown kind, wrong-typed or wrong-value version, kind differing from the packaged file at that basename) and each leaves the one-file slot occupied with no missing-kind problem, while removing, duplicating, or replacing a one-file kind reproduces the same missing and duplicate problems; the existing `needs_enforced_chmod` tests in `tests/unit/test_composition.py` and `tests/integration/test_validation_categories.py` pin the unreadable and unlistable permission paths; the diff against `<scratchpad>/before.txt` is empty (FR-006, FR-012)
+- [X] T016 [US1] Confirm the frozen corpora are untouched and pass: `git diff --stat main -- tests/golden tests/contract tests/integration` is empty and `.venv/bin/python -m pytest tests/golden tests/contract tests/integration` is green. A failure here is a signal to stop and reconsider, never to edit a fixture or move the sort (FR-012, FR-013)
+
+**Checkpoint**: The gate is defined, proven against commit 1, and the named
+scenarios have concrete evidence a reviewer can point at.
+
+---
+
+## Phase 4: User Story 2 - A kind is described in one place (Priority: P1)
+
+**Goal**: Every reader asks `_KINDS` at call time for kind membership, version,
+arity, canonical file, and parser; the four derived module constants are
+deleted; the version-bump tests patch the declarations instead of the old
+table.
+
+**Independent Test**: With the four old names gone, `rg` for them across
+`src` and `tests` is empty, the retargeted version-bump tests fail while the
+readers still read the derived table and pass once they read `_KINDS`, and the
+full suite plus header harness pass unchanged.
 
 ### Tests for Commit 2 (write first, watch fail) ⚠️
 
-- [X] T015 [US2] In `tests/unit/test_rules.py`, add a module-level helper `_kinds_with_version(rules_module, name, version)` returning `tuple(replace(k, version=version) if k.name == name else k for k in rules_module._KINDS)` (`from dataclasses import replace`), and change `test_a_supported_schema_version_is_counted_per_kind`'s patch at `:324` from `monkeypatch.setitem(rules_module._SUPPORTED_VERSION, "benefits", 2)` to `monkeypatch.setattr(rules_module, "_KINDS", _kinds_with_version(rules_module, "benefits", 2))`. Nothing else in the test changes. Watch it fail: the readers still read `_SUPPORTED_VERSION`, computed at import
-- [X] T016 [US2] Make the same change to `test_raising_one_kinds_version_rejects_that_kinds_file_and_no_others`'s patch at `tests/unit/test_rules.py:342`, using the T015 helper. Watch it fail
-- [X] T017 [US2] In `test_supported_schema_version_is_a_literal_not_derived_from_package_version` (`tests/unit/test_rules.py:824`), change `for supported in rules_module._SUPPORTED_VERSION.values():` to `for supported in (k.version for k in rules_module._KINDS):` and update any docstring wording naming `_SUPPORTED_VERSION`. This one stays green; it is retargeted, not a new red
+- [X] T017 [US2] Add a shared helper to `tests/unit/test_rules.py` that builds the bumped table with `dataclasses.replace`: `tuple(replace(k, version=2) if k.name == "benefits" else k for k in rules_module._KINDS)`, used by both version-bump tests (FR-012, research R6)
+- [X] T018 [US2] Retarget `test_a_supported_schema_version_is_counted_per_kind` at `tests/unit/test_rules.py:315` to monkeypatch `rules_module._KINDS` through the T017 helper instead of `setitem(rules_module._SUPPORTED_VERSION, ...)`; keep everything else in the test unchanged. Watch it fail because the readers still read the import-time derived table (FR-012, research R2/R6)
+- [X] T019 [US2] Retarget `test_raising_one_kinds_version_rejects_that_kinds_file_and_no_others` at `tests/unit/test_rules.py:332` the same way; keep every assertion and comment unchanged. Watch it fail for the same reason (FR-012, research R6)
+- [X] T020 [US2] Retarget `test_supported_schema_version_is_a_literal_not_derived_from_package_version` at `tests/unit/test_rules.py:816` to iterate `k.version for k in rules_module._KINDS` instead of `_SUPPORTED_VERSION.values()`; confirm it passes and asserts no count (FR-012, SC-005)
 
 ### Implementation for Commit 2
 
-> Run `uv run pytest -m "not slow"` after every task (AGENTS.md).
+- [X] T021 [US2] Update `_packaged_kind_map` in `src/cetools/rules.py` so membership of a parsed `schema` string is tested against `{k.name for k in _KINDS}` computed at call time (FR-004, `data-model.md` `_Kind.name`)
+- [X] T022 [US2] Update `_singleton_slots` in `src/cetools/rules.py` to derive one-file membership from `k.arity == "one"` and the basename lookup by scanning `_KINDS` for `k.canonical_file == basename` at call time, with no `_KIND_AT_CANONICAL_FILE`; rewrite its docstring so it names `_KINDS` and the new pinning test name instead of `_CANONICAL_FILE` and the old test name (FR-006, spec Assumptions, `data-model.md` `_Kind.arity`, `_Kind.canonical_file`)
+- [X] T023 [US2] Update the header checks in `_validate` in `src/cetools/rules.py` to build one `{k.name: k}` lookup from `_KINDS` per call, use it for kind membership and `k.version` as the supported version, and build the unknown-kind `expected` from `sorted` kind names (FR-005, `data-model.md` `_Kind.name`, `_Kind.version`); leave `problems.sort()` untouched where it is (FR-013)
+- [X] T024 [US2] Update the missing/duplicate one-file loop in `_validate` in `src/cetools/rules.py` to iterate the declarations with `k.arity == "one"`, report missing files at `k.canonical_file`, and compare declared kinds against `k.name`, preserving the exact problem wording and order (FR-006, `data-model.md` `_Kind.name`, `_Kind.arity`, `_Kind.canonical_file`)
+- [X] T025 [US2] Delete the four transitional derived names `_SUPPORTED_VERSION`, `_SINGLETON_KINDS`, `_CANONICAL_FILE`, and `_KIND_AT_CANONICAL_FILE` from `src/cetools/rules.py` and confirm no reader references them (FR-011)
+- [X] T026 [US2] Confirm the old names are gone from source and tests: `rg -n '_SUPPORTED_VERSION|_SINGLETON_KINDS|_CANONICAL_FILE|_KIND_AT_CANONICAL_FILE' src tests` is empty, and `_singleton_slots`'s docstring no longer names the removed table or old test (FR-011, spec Assumptions)
+- [X] T027 [US1] Gate commit 2: run `.venv/bin/python -m pytest` and confirm green; run `.venv/bin/python "$SCRATCH/kinds_harness.py"` and confirm its diff against `<scratchpad>/before.txt` is empty (FR-012). Commit as structural `refactor(rules): read kind facts from the declarations` with no `CHANGELOG.md` entry (FR-014)
 
-- [X] T018 [US2] In `_validate`'s header checks (`src/cetools/rules.py:522-536`), build `declared = {k.name: k for k in _KINDS}` once per `_validate` call, before the per-file loop, and use it for the unknown-kind membership test, for `expected=f"one of: {', '.join(sorted(declared))}"` (sorted by name, not declaration order; FR-005), and for `supported = declared[kind].version`. Run T015 and T016 green
-- [X] T019 [US2] In `_packaged_kind_map` (`src/cetools/rules.py:237`), replace `kind in _SUPPORTED_VERSION` with membership in the declared names read from `_KINDS` at call time (FR-004)
-- [X] T020 [US2] In `_singleton_slots` (`src/cetools/rules.py:438-460`), replace `declared in _SINGLETON_KINDS` with a test over one-file declarations in `_KINDS`, and `_KIND_AT_CANONICAL_FILE.get(basename)` with a scan for the one-file `k` whose `canonical_file == basename`, yielding the same slot set for every input (FR-006). Rewrite the docstring passage at `:450` that names `_CANONICAL_FILE` so it names the declarations' canonical files instead (T012 already updated its test name)
-- [X] T021 [US2] In `_validate`'s missing/duplicate check (`src/cetools/rules.py:587-593`), iterate `for k in _KINDS: if k.arity != "one": continue`, using `k.name` where `kind` was and `file=k.canonical_file` where `_CANONICAL_FILE[kind]` was; wording, `file`, `found`, and `expected` of every problem unchanged (FR-006)
-- [X] T022 [US2] Delete `_SUPPORTED_VERSION`, `_SINGLETON_KINDS`, `_CANONICAL_FILE`, and `_KIND_AT_CANONICAL_FILE` from `src/cetools/rules.py`; `rg -n '_SUPPORTED_VERSION|_SINGLETON_KINDS|_CANONICAL_FILE|_KIND_AT_CANONICAL_FILE' src tests` is empty, including docstrings and comments
-- [X] T023 [US1] Gate commit 2 exactly as T013, writing `<scratchpad>/after-2.txt`
-- [X] T024 [US2] Commit via `git-ops`: `refactor(rules): read kind facts from the declarations`, body stating the change is structural; no `CHANGELOG.md` entry
-
-**Checkpoint**: discovery, header checks, slot bookkeeping, and the
-missing/duplicate check read `_KINDS`; no other kind table exists.
+**Checkpoint**: Every reader reads `_KINDS` at call time. Patching `_KINDS` is
+patching every reader, and the four derived names no longer exist.
 
 ---
 
-## Phase 4: User Story 2 and User Story 3, Commit 3 (Parse one-file kinds in one loop) (Priority: P1/P2)
+## Phase 5: User Story 3 - The loader gets smaller (Priority: P2)
 
-**Goal**: the ten `parse_singleton` calls become one loop that names no kind,
-the eleven-clause presence check reads the declarations, and the module ends
-shorter than 1103 lines. This is the refactor step under a green suite: no test
-is added because no behavior is (research R8).
+**Goal**: Replace the ten one-file parse calls with one loop over declarations,
+collect results in `values`, keep background skills explicit, replace the
+eleven-clause presence check with one expression over one-file declarations,
+build `RulesData` explicitly from `values`, and remove the load-bearing-order
+claim. This closes US2's last acceptance scenario (no parse-order comment).
 
-**Independent Test**: the full suite passes; both harness diffs are empty
-(this is the commit that changes parse order, research R4); `wc -l` is under
-1103.
+**Independent Test**: Run the full suite and both scratchpad harness diffs;
+`wc -l < src/cetools/rules.py` is strictly less than the baseline recorded in
+T001; `rg` finds no load-bearing-order comment and no old table names; each
+kind name appears only in its declaration or genuinely kind-specific code.
 
 ### Implementation for Commit 3
 
-> Run `uv run pytest -m "not slow"` after every task (AGENTS.md). T025-T029
-> change one block together; if an intermediate step cannot be green, do
-> T025-T029 as one step and run the suite after it.
+- [X] T028 [US3] In `src/cetools/rules.py`, replace the ten `parse_singleton(...)` calls at lines 636-651 with `values: dict[str, Any] = {}` and one loop over declarations with `k.parser is not None`, calling `parse_singleton(k.name, k.parser)` and storing the result at `values[k.name]`; the loop names no kind (FR-001, FR-007, `data-model.md` `_Kind.parser` and §Transient state). Add `Any` to the typing imports if not already present
+- [X] T029 [US3] Keep the background-skills step explicit in `src/cetools/rules.py` after the empty substitutes (`career_characteristics`, `career_skills`, `career_benefits`) are built: `values["background-skills"] = parse_singleton("background-skills", parse_background_skills, career_skills)`; it still calls `parse_background_skills` directly and is not part of the general loop (FR-001, FR-007, FR-008)
+- [X] T030 [US3] In `_validate` in `src/cetools/rules.py`, read the cross-file rules' kinds into locals from `values` once after the parse loop (`characteristics`, `skills`, `benefits`, `draft`, `aging`, `mishaps`, `medical_tiers`, `chargen`), matching research R5. These are kind-specific locals, not an enumeration; keep the existing `resolved_singleton[kind]` basename lookups and all cross-file rule behavior unchanged. `task_parameters` and `given_names` have no cross-file checks; the presence check (T031) and explicit constructor (T032) read them from `values` directly (FR-007, FR-009, research R5)
+- [X] T031 [US3] Replace the eleven `is None` presence clauses at `src/cetools/rules.py:1036-1046` with `any(values.get(k.name) is None for k in _KINDS if k.arity == "one")`, keeping `or not surnames` exactly as it is and adding no career-presence requirement (FR-008, `data-model.md` `_Kind.name`, `_Kind.arity`)
+- [X] T032 [US3] In `src/cetools/rules.py`, build `RulesData(...)` explicitly field by field from `values[...]` for every one-file kind (and from `careers`, `surnames`, and `provenance` as today), keeping every field name and argument and adding or removing no field (FR-010, data-model.md §What it replaces)
+- [X] T033 [US2] In `parse_singleton`'s docstring in `src/cetools/rules.py`, drop the sentence claiming call order is insertion order / "moving a call moves a report" while keeping the pointer to the loader's single `problems.sort()` (FR-011, US2 acceptance scenario 3)
+- [X] T034 [US2] Confirm US2's independent test against the finished tree: `rg -n '_SUPPORTED_VERSION|_SINGLETON_KINDS|_CANONICAL_FILE|_KIND_AT_CANONICAL_FILE' src tests` and `rg -n 'load-bearing|moving a call moves a report' src/cetools/rules.py` are empty; `rg -n '"draft-table"|"background-skills"' src/cetools/rules.py` shows only the declaration and genuinely kind-specific code; `.venv/bin/python -m pytest tests/unit/test_rules.py -k "declar or canonical"` passes; and no test asserts a count of kinds (SC-005): review every hit of `rg -n 'len\(.*(_KINDS|kind)|(_KINDS|declar|[Kk]ind).*(==|!=) *[0-9]' tests/unit/test_rules.py` (hits are not themselves failures); the T005 uniqueness assertion `len({k.name for k in rules_module._KINDS}) == len(rules_module._KINDS)` and T007's name list `["background-skills"]` are not counts, while a hard-coded size (`== 11`, `== 13`, or a literal length) is (FR-011, FR-015, SC-005)
+- [X] T035 [US3] Confirm the loader is shorter than the baseline recorded in T001: `wc -l < src/cetools/rules.py` is strictly less than the recorded line count. If not, simplify the declarations rather than adding or hiding lines (SC-004, FR-014)
+- [X] T036 [US1] Gate commit 3: run `.venv/bin/python -m pytest` and confirm green; run `.venv/bin/python "$SCRATCH/kinds_harness.py"` and confirm its diff against `<scratchpad>/before.txt` is empty; run the 007 body harness and confirm its diff against `<scratchpad>/body-before.txt` is empty; confirm `problems.sort()` is still in `_validate` immediately before the `ValidationReport(` construction (FR-012, FR-013). Commit as structural `refactor(rules): parse one-file kinds in one loop` with no `CHANGELOG.md` entry (FR-014)
 
-- [X] T025 [US2] In `_validate` (`src/cetools/rules.py:636-651`), replace the ten `parse_singleton(...)` assignments with `values: dict[str, Any] = {}` and one loop, `for k in _KINDS: if k.parser is not None: values[k.name] = parse_singleton(k.name, k.parser)`, that names no kind (FR-007). Add `Any` to the `typing` import
-- [X] T026 [US2] Directly after the loop, read the kinds the cross-file rules use into typed locals from `values`: `characteristics`, `skills`, `benefits`, `draft`, `aging`, `mishaps`, `medical_tiers`, `chargen` (for example `characteristics: CharacteristicRegistry | None = values["characteristics"]`), so the substitutes and every cross-file rule below read unchanged. Create no local for `task_parameters`, `given_names`, or `background_skills`: nothing between the substitutes and the presence check uses them, and the presence check (T028) and constructor (T029) read `values`
-- [X] T027 [US2] Keep the background-skills step explicit after the substitutes (`src/cetools/rules.py:660-663`), changed only to store into `values["background-skills"] = parse_singleton("background-skills", parse_background_skills, career_skills)`; keep its "parsed after the substitutes" comment (FR-007)
-- [X] T028 [US2] Replace the presence check's eleven `... is None` clauses (`src/cetools/rules.py:1033-1047`) with `problems or any(values.get(k.name) is None for k in _KINDS if k.arity == "one") or not surnames`. Keep `or not surnames`; add no career requirement (FR-008). `problems.sort()` at `:1029` stays exactly where it is (FR-013)
-- [X] T029 [US2] Build `RulesData(...)` field by field as today, reading each one-file field from `values["<kind>"]` (for example `draft=values["draft-table"]`); `careers`, `surnames`, and `provenance` unchanged (FR-010)
-- [X] T030 [US2] Rewrite `parse_singleton`'s docstring (`src/cetools/rules.py:620-627`): drop "so the call order below is the insertion order, and moving a call moves a report"; keep that each file gets its own carrier and that the single `problems.sort()` makes parse order unobservable and stays where it is (FR-011). `rg -n 'load-bearing|moving a call moves a report' src/cetools/rules.py` is empty
-- [X] T031 [US1] Gate commit 3 as T013, writing `<scratchpad>/after-3.txt`, plus the body harness: `uv run --with tomli-w python <scratchpad>/mutate.py > <scratchpad>/after-body.txt && diff <scratchpad>/before-body.txt <scratchpad>/after-body.txt` empty
-- [X] T032 [US3] `wc -l < src/cetools/rules.py` is strictly less than `1103` (SC-004). If not, tighten the new code before committing; never compress unrelated code to hit the number
-- [X] T033 [US2] Run [quickstart.md](quickstart.md)'s User Story 2 checks: `rg -n '"draft-table"' src/cetools/rules.py` and `rg -n '"background-skills"' src/cetools/rules.py` hit only the `_KINDS` declaration and kind-specific code (the background-skills step, a cross-file local, the `RulesData(...)` constructor), never a list enumerating kinds; `rg -n '== 11|len\(.*_KINDS' tests` is empty (SC-005). For SC-002's two non-table structures: `rg -n 'parse_singleton\(' src/cetools/rules.py` hits only the loop and the background-skills step (the generic `def parse_singleton[T](` does not match), and the presence check is the single `any(...)` expression from T028 with no clause naming a kind
-- [X] T034 [US2] Commit via `git-ops`: `refactor(rules): parse one-file kinds in one loop`, body stating the change is structural and that parse order now follows declaration order, made unobservable by the unmoved sort; no `CHANGELOG.md` entry
-
-**Checkpoint**: one enumeration of kinds remains, and the loader is shorter.
+**Checkpoint**: The loader has one declaration table, one loop, one presence
+expression, and an explicit constructor; it is shorter than `0074436`.
 
 ---
 
-## Phase 5: Polish & Cross-Cutting Concerns
+## Phase 6: Polish & Cross-Cutting Concerns
 
-**Purpose**: confirm the whole branch against the spec before review.
+**Purpose**: Final hygiene and cross-cutting verification across all three
+commits.
 
-- [X] T035 Run [quickstart.md](quickstart.md) 1b: `git diff main -- tests/ ':!tests/unit/test_rules.py'` is empty, and `git diff main -- tests/unit/test_rules.py` shows only T007-T010 and T015-T017. Then read `git diff main -- src/cetools/rules.py` and confirm no hunk falls inside the career or surname loops or their duplicate-name checks (FR-009)
-- [X] T036 Run [quickstart.md](quickstart.md)'s commit hygiene: every subject in `git log --format='%s' main..HEAD` after the spec and merge commits starts `refactor(rules):`, and `git diff --stat main -- CHANGELOG.md` is empty (FR-014). Also confirm `git diff main -- src/cetools/__init__.py` is empty (FR-002)
-- [X] T037 Run the optional type check, `uv run mypy src > <scratchpad>/mypy-after.txt`, and confirm that every error line in it also appears in `<scratchpad>/mypy-before.txt` (T002), ignoring line numbers that shifted in `src/cetools/rules.py`. No new error is the pass condition
-- [X] T038 Push the branch and open the PR via `git-ops`, with the body shaped by `sks:pr`: evidence is the suite, the three empty header-harness diffs, the empty body-harness diff, and the line count
+- [X] T037 [P] Confirm commit hygiene and structural-only scope: `git log --format='%s' main..HEAD -- src/cetools/rules.py tests/unit/test_rules.py` shows exactly the three `refactor(rules):` subjects (the spec/plan docs do not touch these paths); `git diff --stat main -- CHANGELOG.md` is empty (FR-014); and `git diff --stat main -- src/cetools/data/ src/cetools/__init__.py pyproject.toml` plus `git diff --stat main -- 'specs/*/contracts/library-api.md'` are empty (FR-002, Principle V, Plan §Technical Context)
+- [X] T038 [P] Confirm the public behavior surface is unchanged: `.venv/bin/python -m pytest tests/unit/test_library_api.py tests/contract tests/golden tests/integration` passes, and `git diff --stat main -- tests/golden tests/contract tests/integration` is empty (SC-001, FR-012)
+- [X] T039 [P] Confirm `_Kind` and `_KINDS` stay private: `rg -n '_Kind|_KINDS' src/cetools/__init__.py` is empty and `src/cetools/__init__.py`'s `__all__` is unchanged (FR-002)
+- [X] T040 Walk the three commits: for each commit in `git log --format=%H main..HEAD -- src/cetools/rules.py`, check out that commit detached and run `.venv/bin/python -m pytest`; every one passes, and each diff in `src/cetools/rules.py` is structural only, never behavioral (FR-014)
+- [X] T041 Run the documented lint tools over the touched paths (`black --check src/cetools/rules.py tests/unit/test_rules.py`, `isort --check-only src/cetools/rules.py tests/unit/test_rules.py`, and `flake8 src/cetools/rules.py tests/unit/test_rules.py`) and resolve every warning or style failure without changing behavior
+- [X] T042 Run the [quickstart.md](quickstart.md) validation end to end (§1a corpora, §1b test diff, §1c header and body harness diffs, §US2 greps and declaration tests, §US3 line count, and commit hygiene), record the results, and keep the scratchpad harnesses and baselines available through PR review so a reviewer can rerun the comparisons; delete them only after the PR is approved, and confirm the approved tree has nothing scratchpad-related committed (research R9)
 
 ---
 
@@ -184,65 +193,98 @@ is added because no behavior is (research R8).
 
 ### Phase Dependencies
 
-- **Setup (Phase 1)**: no dependencies. T001-T005 are sequential; T006 runs in parallel with T003-T005.
-- **Commit 1 (Phase 2)**: depends on Phase 1 baselines.
-- **Commit 2 (Phase 3)**: depends on commit 1 (`_KINDS` must exist for the patches to target).
-- **Commit 3 (Phase 4)**: depends on commit 2 (the loop and presence check read `_KINDS` alone).
-- **Polish (Phase 5)**: depends on commit 3.
+- **Setup (Phase 1)**: no dependencies; must complete before commit 1, because
+  every commit gate compares against its baseline
+- **Foundational (Phase 2)**: depends on Setup. **Blocks all later work**:
+  readers cannot read a declaration table that does not exist
+- **US1 (Phase 3)**: depends on Foundational; its standing gate runs inside
+  every later commit
+- **US2 (Phase 4)**: depends on Foundational and US1's gate being defined;
+  commit 2's readers cannot move to `_KINDS` before it exists
+- **US3 (Phase 5)**: depends on US2, because the parse loop reads the
+  declaration facts commit 2 leaves in place; closes US2 acceptance 3
+- **Polish (Phase 6)**: depends on all desired stories being complete
 
 ### User Story Dependencies
 
-- **US1 (P1)** is the standing gate on every commit (T013, T023, T031), not a slice of its own.
-- **US2 (P1)** is delivered across all three commits.
-- **US3 (P2)** depends on US2 being complete; it is measured once, at T032.
+- **User Story 1 (P1)**: preservation gate across all commits; no code of its
+  own
+- **User Story 2 (P1)**: declarations (Phase 2) plus readers retargeted
+  (Phase 4) plus load-bearing-order docstring removal (Phase 5)
+- **User Story 3 (P2)**: loop, presence check, constructor, and line-count
+  check (Phase 5)
 
-### Within Each Commit
+### Within Each Story
 
-- Tests are written one at a time and watched fail before the implementation that turns them green (Constitution III); commit 3 has no new test and relies on the green suite and both harnesses.
-- Every task in Phases 2-4 edits `src/cetools/rules.py` or `tests/unit/test_rules.py`, so no two run in parallel.
+- Tests are written and watched fail before the implementation that satisfies
+  them (Constitution III, FR-015)
+- Commit 1: three FR-015 tests and the rewritten pinning test, then `_Kind`,
+  `_KINDS`, the transitional views, then the gate
+- Commit 2: shared helper, two bump tests retargeted (red), version-literal
+  test retargeted, readers moved, old names deleted, then the gate
+- Commit 3: loop, explicit background-skills step, cross-file locals, presence
+  check, explicit constructor, docstring cleanup, line count, then the gate
 
 ### Parallel Opportunities
 
-- T006 (the body harness) with T003-T005 (the header harness): different scratchpad files, no shared state.
-- Nothing else: the feature is one source module and one test module, edited in order.
+- Phase 3: T014 and T015 are independent read-only checks and can be done in
+  parallel
+- Phase 6: T037, T038, and T039 are independent read-only checks and can be
+  done in parallel
+- No implementation tasks are parallel: all three commits touch
+  `src/cetools/rules.py`, all commit-1/2 test edits touch
+  `tests/unit/test_rules.py`, and the commit order is strict
 
----
+### Parallel Example: User Story 1 checks
 
-## Parallel Example: Setup
-
-```text
-Task: "Write and baseline the header harness, T003-T005, in <scratchpad>/kinds_harness.py"
-Task: "Rebuild and baseline 007's body harness, T006, in <scratchpad>/mutate.py"
+```bash
+# T014 and T015 can be checked independently:
+Task: "Confirm unknown-kind wording and sorted names are pinned by the header harness"
+Task: "Confirm header-rejection slot bookkeeping and missing/duplicate cases are pinned by the header harness"
 ```
 
 ---
 
 ## Implementation Strategy
 
-### MVP First
+### MVP First (Commits 1–2)
 
-Commit 1 alone is a safe stopping point: drift between the lists becomes
-impossible because they are all computed from `_KINDS`, and no reader has
-changed. It does not satisfy FR-011 or SC-002 until commits 2 and 3 land, so
-the feature is complete only after Phase 4.
+1. Complete Phase 1: baseline harness and pre-feature outputs
+2. Complete Phase 2: declarations exist, old names are views (commit 1)
+3. Complete Phase 3: standing gate confirmed
+4. Complete Phase 4: readers read declarations, old names deleted (commit 2)
+5. **STOP and VALIDATE**: full suite, immutable corpora, empty header harness
+   diff, and `_KINDS` is the only enumeration in the loader
 
 ### Incremental Delivery
 
-1. Phase 1: baselines. No repository change.
-2. Commit 1: single source, old names as views. Gate, commit.
-3. Commit 2: readers on `_KINDS`, views deleted. Gate, commit.
-4. Commit 3: one loop, one presence expression, shorter module. Gate, commit.
-5. Polish, push, PR.
+1. Commit 1 makes the declaration table the single source while touching no
+   reader, so no report can move
+2. Commit 2 moves every reader onto it, proven by the retargeted bump tests
+   failing first and then passing
+3. Commit 3 replaces the parse call list and presence clauses with one loop and
+   one expression, proven by the harness diffs and the line count
+4. Polish verifies the whole branch end to end
 
-Each commit is independently revertible and leaves the suite green.
+### Solo Strategy
+
+The work is inherently serial because one source module and one test module are
+edited across three commits. The value of the ordering is that each commit's
+claim has its own evidence: commit 1 cannot move a report because no reader
+changes, commit 2 proves patching `_KINDS` reaches every reader, and commit 3
+isolates the only parse-order change where the harness diff answers for it
+alone.
 
 ---
 
 ## Notes
 
-- [P] tasks = different files, no dependencies
-- [Story] label maps each task to the story it serves
-- A harness diff, a corpus failure, or a moved report means stop and
-  reconsider; never adjust a test, a fixture, or the position of `problems.sort()`
-- Docstrings and comments naming a removed table or renamed test change in the
-  same commit as the thing they name
+- `[P]` = different files, no dependencies; no implementation task carries it
+  because every implementation edit touches the same two repository files
+- Every commit's gate is the same two conditions: suite green and header
+  harness diff empty; commit 3 additionally diffs the body harness
+- A report difference at any gate is a signal to stop and reconsider, never to
+  adjust a fixture or move `problems.sort()` (FR-012, FR-013, spec Assumptions)
+- Verify each test fails before implementing what satisfies it (Principle III)
+- No commit carries a `CHANGELOG.md` entry; all three are `refactor(rules):`
+  (FR-014)

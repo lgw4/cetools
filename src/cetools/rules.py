@@ -154,10 +154,6 @@ def parse_task_parameters(data: Mapping[str, object], ctx: ParseContext) -> Task
 
 @dataclass(frozen=True, slots=True)
 class _Kind:
-    """What the loader knows about one kind of rules-data file
-    (contracts/kind-declarations.md).
-    """
-
     name: str
     version: int
     arity: Literal["one", "many"]
@@ -165,8 +161,6 @@ class _Kind:
     parser: Callable[[Mapping[str, object], ParseContext], object] | None = None
 
 
-# Ordered for readers, grouped by the module owning each parser; the order
-# carries no behavior.
 _KINDS: tuple[_Kind, ...] = (
     _Kind("task-parameters", 2, "one", "tasks.toml", parse_task_parameters),
     _Kind("characteristics", 2, "one", "characteristics.toml", parse_characteristics),
@@ -220,7 +214,6 @@ def _discover_packaged() -> tuple[dict[str, bytes], tuple[ValidationProblem, ...
 
 
 def _packaged_kind_map(packaged: dict[str, bytes]) -> dict[str, str]:
-    declared = {k.name for k in _KINDS}
     kinds: dict[str, str] = {}
     for basename, data in packaged.items():
         try:
@@ -228,7 +221,7 @@ def _packaged_kind_map(packaged: dict[str, bytes]) -> dict[str, str]:
         except (UnicodeDecodeError, tomllib.TOMLDecodeError):
             continue
         kind = parsed.get("schema")
-        if isinstance(kind, str) and kind in declared:
+        if isinstance(kind, str) and kind in {k.name for k in _KINDS}:
             kinds[basename] = kind
     return kinds
 
@@ -441,19 +434,21 @@ def _singleton_slots(basename: str, declared: object) -> set[str]:
 
     A third source — the kind declared by the *packaged* file this basename
     replaces — was carried here and was redundant with the second by
-    construction: each one-file kind's declared canonical file is the
-    packaged basename that declares it, so the two answer identically for
-    every shipped file, and
+    construction: `_KINDS` states each single-instance kind's canonical file,
+    so the two answer identically for every shipped file, and
     `test_each_declared_canonical_file_is_the_packaged_declarer_of_its_kind`
     pins that. Two sources that always agree cannot each be shown to matter,
     which is how all three came to be removable one at a time with the suite
     green.
     """
-    return {
-        k.name
-        for k in _KINDS
-        if k.arity == "one" and (k.name == declared or k.canonical_file == basename)
-    }
+    slots = set()
+    if isinstance(declared, str) and any(k.name == declared and k.arity == "one" for k in _KINDS):
+        slots.add(declared)
+    for k in _KINDS:
+        if k.arity == "one" and k.canonical_file == basename:
+            slots.add(k.name)
+            break
+    return slots
 
 
 def _highest_matching_rank_row(rows, rank: int) -> int:
@@ -481,10 +476,10 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
     # single-instance kinds it stands for, so the presence check below can
     # tell a kind no file declares from one whose file was rejected (FR-002).
     rejected_slots: set[str] = set()
+    kinds_by_name = {k.name: k for k in _KINDS}
     for read_problem in read_problems:
         rejected_slots |= _singleton_slots(read_problem.file, None)
 
-    declared = {k.name: k for k in _KINDS}
     parsed: dict[str, tuple[str, dict]] = {}
     for basename in sorted(composed):
         data = composed[basename]
@@ -514,21 +509,21 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
             continue
 
         kind = toml_data.get("schema")
-        if not isinstance(kind, str) or kind not in declared:
+        if not isinstance(kind, str) or kind not in kinds_by_name:
             problems.append(
                 ValidationProblem(
                     file=basename,
                     found=(
                         "missing" if "schema" not in toml_data else f"unrecognized kind {kind!r}"
                     ),
-                    expected=f"one of: {', '.join(sorted(declared))}",
+                    expected=f"one of: {', '.join(sorted(kinds_by_name))}",
                 )
             )
             rejected_slots |= _singleton_slots(basename, kind)
             continue
 
         declared_version = toml_data.get("schema-version")
-        supported = declared[kind].version
+        supported = kinds_by_name[kind].version
         # Typed before it is compared, because `True == 1` and `1.0 == 1`: a
         # file declaring `schema-version = true` passed the version gate and
         # validated clean, while `schema-version = "1"` was refused as a
@@ -579,17 +574,18 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
         parsed[basename] = (kind, toml_data)
 
     resolved_singleton: dict[str, str] = {}
-    for k in _KINDS:
-        if k.canonical_file is None:  # a many-file kind
+    for declared_kind in _KINDS:
+        if declared_kind.arity != "one":
             continue
-        declarers = sorted(name for name, (kind, _) in parsed.items() if kind == k.name)
+        kind = declared_kind.name
+        declarers = sorted(name for name, (k, _) in parsed.items() if k == kind)
         if not declarers:
-            if k.name not in rejected_slots:
+            if kind not in rejected_slots:
                 problems.append(
                     ValidationProblem(
-                        file=k.canonical_file,
+                        file=declared_kind.canonical_file,
                         found="no file",
-                        expected=f"exactly one file declaring kind {k.name!r}",
+                        expected=f"exactly one file declaring kind {kind!r}",
                     )
                 )
         elif len(declarers) > 1:
@@ -604,21 +600,21 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
                 ValidationProblem(
                     file=declarers[0],
                     found=(
-                        f"kind {k.name!r} declared by {len(declarers)} files: "
+                        f"kind {kind!r} declared by {len(declarers)} files: "
                         f"{', '.join(declarers)}"
                     ),
-                    expected=f"exactly one file declaring kind {k.name!r}",
+                    expected=f"exactly one file declaring kind {kind!r}",
                 )
             )
         else:
-            resolved_singleton[k.name] = declarers[0]
+            resolved_singleton[kind] = declarers[0]
 
     def parse_singleton[T](kind: str, parser: Callable[..., T | None], *extra: object) -> T | None:
         """Parse the one file declaring `kind`, through its own carrier.
 
         One carrier and one collection per file (research R5), folded into the
         run-wide list at the point that kind is parsed. The loader's single
-        `problems.sort()` is what makes parse order unobservable (FR-015), and
+        `problems.sort()` is what makes call order unobservable (FR-015), and
         it stays where it is.
         """
         if kind not in resolved_singleton:
@@ -630,17 +626,18 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
         return value
 
     values: dict[str, Any] = {}
-    for k in _KINDS:
-        if k.parser is not None:
-            values[k.name] = parse_singleton(k.name, k.parser)
-    characteristics: CharacteristicRegistry | None = values["characteristics"]
-    skills: SkillRegistry | None = values["skills"]
-    benefits: BenefitRegistry | None = values["benefits"]
-    draft: DraftTable | None = values["draft-table"]
-    aging: AgingTable | None = values["aging-table"]
-    mishaps: MishapTable | None = values["mishap-table"]
-    medical_tiers: MedicalTiers | None = values["medical-tiers"]
-    chargen: ChargenParameters | None = values["chargen-parameters"]
+    for declared_kind in _KINDS:
+        if declared_kind.parser is not None:
+            values[declared_kind.name] = parse_singleton(declared_kind.name, declared_kind.parser)
+
+    characteristics = values.get("characteristics")
+    skills = values.get("skills")
+    benefits = values.get("benefits")
+    draft = values.get("draft-table")
+    aging = values.get("aging-table")
+    mishaps = values.get("mishap-table")
+    medical_tiers = values.get("medical-tiers")
+    chargen = values.get("chargen-parameters")
 
     # Career validation proceeds even when a registry is missing or invalid,
     # against an empty substitute, so every reference cascades into its own

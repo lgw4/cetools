@@ -606,3 +606,8 @@ GitHub.sublime-settings
 #   The Markdown is the source of truth and stays tracked; the HTML is a
 #   generated rendering of it.
 architecture-reviews/**/review.html
+
+# OpenCode
+#   Machine-local tooling configuration for OpenCode sessions.
+.opencode/
+
