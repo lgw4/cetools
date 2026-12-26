@@ -51,10 +51,10 @@ the story it serves:
 and record the baseline every later comparison is taken against. None of this
 is committed to the repository.
 
-- [ ] T001 Record the pre-feature baseline from the repository root: confirm the clean tree is on `008-kind-declarations`, save `git rev-parse HEAD` to `<scratchpad>/base.txt`, record the SC-004 baseline with `git show 0074436:src/cetools/rules.py | wc -l` (1103) and confirm the working tree's `wc -l < src/cetools/rules.py` equals it, confirm `.venv/bin/python -m pytest` is green, and confirm `git diff --stat main -- tests/golden tests/contract tests/integration` is empty
-- [ ] T002 Write `<scratchpad>/kinds_harness.py` following [quickstart.md](quickstart.md) §1c: drive the header, version, missing, duplicate, and slot-occupied reports from the packaged files, print every problem as `case|file|location|found|expected`, and read the kind list and canonical files from the packaged data, never from `_KINDS` or the old tables. The harness is scratchpad-only and never committed
-- [ ] T003 Prove `<scratchpad>/kinds_harness.py` is deterministic by running it twice against the unmodified tree and confirming byte-identical output, then save the pre-feature run as `<scratchpad>/before.txt`
-- [ ] T004 Run the body-level mutation harness from `specs/007-parse-context-carrier/quickstart.md` §1b against the pre-feature tree and save its output to `<scratchpad>/body-before.txt`, so commit 3's body-level comparison has a baseline
+- [X] T001 Record the pre-feature baseline from the repository root: confirm the clean tree is on `008-kind-declarations`, save `git rev-parse HEAD` to `<scratchpad>/base.txt`, record the SC-004 baseline with `git show 0074436:src/cetools/rules.py | wc -l` (1103) and confirm the working tree's `wc -l < src/cetools/rules.py` equals it, confirm `.venv/bin/python -m pytest` is green, and confirm `git diff --stat main -- tests/golden tests/contract tests/integration` is empty
+- [X] T002 Write `<scratchpad>/kinds_harness.py` following [quickstart.md](quickstart.md) §1c: drive the header, version, missing, duplicate, and slot-occupied reports from the packaged files, print every problem as `case|file|location|found|expected`, and read the kind list and canonical files from the packaged data, never from `_KINDS` or the old tables. The harness is scratchpad-only and never committed
+- [X] T003 Prove `<scratchpad>/kinds_harness.py` is deterministic by running it twice against the unmodified tree and confirming byte-identical output, then save the pre-feature run as `<scratchpad>/before.txt`
+- [X] T004 Run the body-level mutation harness from `specs/007-parse-context-carrier/quickstart.md` §1b against the pre-feature tree and save its output to `<scratchpad>/body-before.txt`, so commit 3's body-level comparison has a baseline
 
 **Checkpoint**: The header and body harnesses exist, are deterministic, and
 have pre-feature baselines. No repository file has changed.
