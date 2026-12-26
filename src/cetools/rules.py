@@ -177,11 +177,6 @@ _KINDS: tuple[_Kind, ...] = (
     _Kind("surnames", 1, "many"),
 )
 
-_SUPPORTED_VERSION = {k.name: k.version for k in _KINDS}
-_SINGLETON_KINDS = tuple(k.name for k in _KINDS if k.arity == "one")
-_CANONICAL_FILE = {k.name: k.canonical_file for k in _KINDS if k.arity == "one"}
-_KIND_AT_CANONICAL_FILE = {file: kind for kind, file in _CANONICAL_FILE.items()}
-
 
 # --- discovery ---------------------------------------------------------------
 
@@ -226,7 +221,7 @@ def _packaged_kind_map(packaged: dict[str, bytes]) -> dict[str, str]:
         except (UnicodeDecodeError, tomllib.TOMLDecodeError):
             continue
         kind = parsed.get("schema")
-        if isinstance(kind, str) and kind in _SUPPORTED_VERSION:
+        if isinstance(kind, str) and kind in {k.name for k in _KINDS}:
             kinds[basename] = kind
     return kinds
 
@@ -439,18 +434,20 @@ def _singleton_slots(basename: str, declared: object) -> set[str]:
 
     A third source — the kind declared by the *packaged* file this basename
     replaces — was carried here and was redundant with the second by
-    construction: `_CANONICAL_FILE` maps each single-instance kind to the
-    packaged basename that declares it, so the two answer identically for
-    every shipped file, and `test_canonical_file_names_the_packaged_declarer`
+    construction: `_KINDS` states each single-instance kind's canonical file,
+    so the two answer identically for every shipped file, and
+    `test_each_declared_canonical_file_is_the_packaged_declarer_of_its_kind`
     pins that. Two sources that always agree cannot each be shown to matter,
     which is how all three came to be removable one at a time with the suite
     green.
     """
     slots = set()
-    if isinstance(declared, str) and declared in _SINGLETON_KINDS:
+    if isinstance(declared, str) and any(k.name == declared and k.arity == "one" for k in _KINDS):
         slots.add(declared)
-    if (canonical := _KIND_AT_CANONICAL_FILE.get(basename)) is not None:
-        slots.add(canonical)
+    for k in _KINDS:
+        if k.arity == "one" and k.canonical_file == basename:
+            slots.add(k.name)
+            break
     return slots
 
 
@@ -479,6 +476,7 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
     # single-instance kinds it stands for, so the presence check below can
     # tell a kind no file declares from one whose file was rejected (FR-002).
     rejected_slots: set[str] = set()
+    kinds_by_name = {k.name: k for k in _KINDS}
     for read_problem in read_problems:
         rejected_slots |= _singleton_slots(read_problem.file, None)
 
@@ -511,21 +509,21 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
             continue
 
         kind = toml_data.get("schema")
-        if not isinstance(kind, str) or kind not in _SUPPORTED_VERSION:
+        if not isinstance(kind, str) or kind not in kinds_by_name:
             problems.append(
                 ValidationProblem(
                     file=basename,
                     found=(
                         "missing" if "schema" not in toml_data else f"unrecognized kind {kind!r}"
                     ),
-                    expected=f"one of: {', '.join(sorted(_SUPPORTED_VERSION))}",
+                    expected=f"one of: {', '.join(sorted(kinds_by_name))}",
                 )
             )
             rejected_slots |= _singleton_slots(basename, kind)
             continue
 
         declared_version = toml_data.get("schema-version")
-        supported = _SUPPORTED_VERSION[kind]
+        supported = kinds_by_name[kind].version
         # Typed before it is compared, because `True == 1` and `1.0 == 1`: a
         # file declaring `schema-version = true` passed the version gate and
         # validated clean, while `schema-version = "1"` was refused as a
@@ -576,13 +574,16 @@ def _validate(override: Path | str | None) -> tuple[RulesData | None, Validation
         parsed[basename] = (kind, toml_data)
 
     resolved_singleton: dict[str, str] = {}
-    for kind in _SINGLETON_KINDS:
+    for declared_kind in _KINDS:
+        if declared_kind.arity != "one":
+            continue
+        kind = declared_kind.name
         declarers = sorted(name for name, (k, _) in parsed.items() if k == kind)
         if not declarers:
             if kind not in rejected_slots:
                 problems.append(
                     ValidationProblem(
-                        file=_CANONICAL_FILE[kind],
+                        file=declared_kind.canonical_file,
                         found="no file",
                         expected=f"exactly one file declaring kind {kind!r}",
                     )
