@@ -20,10 +20,12 @@ is a structural refactor under the green suite and the scratchpad harness.
 
 ## Path Conventions
 
-Single project: `src/cetools/rules.py` and `tests/unit/test_rules.py` are the
-only repository files changed. Scratchpad work (the harnesses and their
-baselines) lives outside the repository under `$SCRATCH` and is never committed
-(research R9, quickstart).
+Single project: the feature's implementation code is limited to
+`src/cetools/rules.py` and `tests/unit/test_rules.py`. Its specification
+artifacts live under `specs/008-kind-declarations/`, and the branch also carries
+the Spec Kit/OpenCode tooling upgrade outside this feature's implementation
+scope. Scratchpad work (the harnesses and their baselines) lives outside the
+repository under `$SCRATCH` and is never committed (research R9, quickstart).
 
 ## How this decomposes
 
